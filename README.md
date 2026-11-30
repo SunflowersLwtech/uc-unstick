@@ -25,9 +25,12 @@ The Mac thinks a button is held, so it treats each crossing as a drag. There is 
 ## Install
 
 ```sh
-curl -fsSLo /usr/local/bin/uc-unstick https://raw.githubusercontent.com/SunflowersLwtech/uc-unstick/main/uc-unstick
-chmod +x /usr/local/bin/uc-unstick
+sudo mkdir -p /usr/local/bin
+sudo curl -fsSLo /usr/local/bin/uc-unstick https://raw.githubusercontent.com/SunflowersLwtech/uc-unstick/main/uc-unstick
+sudo chmod 755 /usr/local/bin/uc-unstick
 ```
+
+`/usr/local/bin` is on the default `PATH`, but a fresh Apple silicon Mac may not have the folder yet, hence the `mkdir`.
 
 Install it on the Mac that gets stuck. That is usually the Mac you share *to*, but installing it on both doesn't hurt.
 
