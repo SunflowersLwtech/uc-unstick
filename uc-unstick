@@ -1,0 +1,125 @@
+#!/bin/zsh
+# uc-unstick: detect and clear a stuck mouse button on macOS.
+#
+# When a Mac believes a mouse button is still held down, Universal Control on that Mac
+# ignores clicks and refuses to hand the pointer back to the source Mac (every edge
+# crossing turns into a failed drag handoff). Run this on the Mac that is stuck.
+#
+# usage:
+#   uc-unstick              check, and release any button that reads as held
+#   uc-unstick --check      only report; exit 1 if a button reads as held
+#   uc-unstick --logs [30m] show the Universal Control log lines for this failure
+#   uc-unstick --watch [--hold SECONDS] [--interval SECONDS]
+#                           keep checking; release a button only after it has read as
+#                           held for SECONDS in a row (default 20)
+#   uc-unstick --help
+#
+# Posting the release event needs Accessibility permission for the app that runs this
+# (Terminal, iTerm, sshd-keygen-wrapper for ssh sessions, ...). Without it macOS drops the
+# event silently; the script detects that and says so.
+
+set -u
+VERSION=1.0.0
+
+state_js='ObjC.import("AppKit"); ObjC.import("ApplicationServices");
+"" + $.NSEvent.pressedMouseButtons + " " + ($.AXIsProcessTrusted() ? 1 : 0)'
+
+release_js='ObjC.import("CoreGraphics"); ObjC.import("AppKit");
+function run(argv) {
+  var mask = parseInt(argv[0], 10);
+  var loc = $.CGEventGetLocation($.CGEventCreate(null));
+  for (var b = 0; b < 32; b++) {
+    if (!(mask & (1 << b))) continue;
+    // kCGEventLeftMouseUp = 2, kCGEventRightMouseUp = 4, kCGEventOtherMouseUp = 26
+    var type = b == 0 ? 2 : (b == 1 ? 4 : 26);
+    var ev = $.CGEventCreateMouseEvent(null, type, loc, b);
+    $.CGEventSetIntegerValueField(ev, 3 /* kCGMouseEventButtonNumber */, b);
+    $.CGEventPost(0 /* kCGHIDEventTap */, ev);
+  }
+  delay(0.3);
+  return "" + $.NSEvent.pressedMouseButtons;
+}'
+
+read_state() {  # sets MASK and TRUSTED
+  local out
+  out=$(osascript -l JavaScript -e "$state_js" 2>/dev/null) || { echo "uc-unstick: could not read input state (osascript failed)" >&2; exit 2; }
+  MASK=${out%% *}
+  TRUSTED=${out##* }
+}
+
+describe() {  # $1 = mask
+  local m=$1 names=() b
+  (( m & 1 )) && names+=(left)
+  (( m & 2 )) && names+=(right)
+  for b in {2..31}; do (( m & (1 << b) )) && names+=("button$b"); done
+  echo "${(j:, :)names}"
+}
+
+release() {  # releases whatever MASK says; returns 0 when the state reads clear afterwards
+  local before=$MASK after
+  after=$(osascript -l JavaScript -e "$release_js" "$before" 2>/dev/null)
+  if [[ "$after" == "0" ]]; then
+    echo "released: $(describe "$before") -> no buttons held"
+    return 0
+  fi
+  echo "uc-unstick: posted the release but the state still reads $after ($(describe "${after:-0}"))." >&2
+  if [[ "$TRUSTED" != "1" ]]; then
+    echo "  This app lacks Accessibility permission, so macOS dropped the event." >&2
+    echo "  Allow it in System Settings > Privacy & Security > Accessibility, then run again." >&2
+  else
+    echo "  A physical button may really be pressed: check any mouse attached to this Mac." >&2
+  fi
+  return 1
+}
+
+show_logs() {
+  local last=${1:-30m}
+  echo "Universal Control lines from the last $last that match this failure:"
+  /usr/bin/log show --last "$last" --style compact \
+    --predicate 'process == "UniversalControl"' 2>/dev/null |
+    grep -E 'preparing drag session|skipping drag session|drag send\(\) without active drag|Failed preflighting|local button click|REJECTED' |
+    cut -c1-200 | tail -40
+}
+
+watch_loop() {
+  local hold=20 interval=5 held_for=0
+  while (( $# )); do
+    case $1 in
+      --hold) hold=$2; shift 2 ;;
+      --interval) interval=$2; shift 2 ;;
+      *) echo "uc-unstick: unknown option $1" >&2; exit 2 ;;
+    esac
+  done
+  echo "watching: release a button only after it reads as held for ${hold}s (checking every ${interval}s)"
+  while true; do
+    read_state
+    if [[ "$MASK" != "0" ]]; then
+      held_for=$(( held_for + interval ))
+      if (( held_for >= hold )); then
+        echo "$(date '+%F %T') held for ${held_for}s: $(describe "$MASK")"
+        release
+        held_for=0
+      fi
+    else
+      held_for=0
+    fi
+    sleep "$interval"
+  done
+}
+
+case ${1:-} in
+  -h|--help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  --version) echo "uc-unstick $VERSION"; exit 0 ;;
+  --logs) show_logs "${2:-30m}"; exit 0 ;;
+  --watch) shift; watch_loop "$@" ;;
+  --check)
+    read_state
+    if [[ "$MASK" == "0" ]]; then echo "ok: no mouse button reads as held"; exit 0; fi
+    echo "stuck: $(describe "$MASK") button reads as held"; exit 1 ;;
+  "")
+    read_state
+    if [[ "$MASK" == "0" ]]; then echo "ok: no mouse button reads as held, nothing to do"; exit 0; fi
+    echo "stuck: $(describe "$MASK") button reads as held"
+    release; exit $? ;;
+  *) echo "uc-unstick: unknown option $1 (try --help)" >&2; exit 2 ;;
+esac
