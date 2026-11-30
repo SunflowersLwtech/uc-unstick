@@ -88,7 +88,9 @@ To run it at login, save this as `~/Library/LaunchAgents/tech.sunflowers.uc-unst
 
 ## Permissions
 
-Releasing the button means posting a synthetic mouse-up event. That needs **Accessibility** permission for whatever runs the script: Terminal or iTerm, `sshd-keygen-wrapper` for SSH sessions, `/bin/zsh` for the LaunchAgent. Without the permission macOS drops the event silently. `uc-unstick` notices that the state didn't change and tells you which setting to change.
+Releasing the button means posting a synthetic mouse-up event. That needs **Accessibility** permission for whatever runs the script, such as Terminal or iTerm, or `sshd-keygen-wrapper` for SSH sessions. Without the permission macOS drops the event silently. `uc-unstick` notices that the state didn't change and tells you which setting to change.
+
+**The LaunchAgent has no Accessibility permission by default.** In our test on macOS 27.2, `--watch` running as a LaunchAgent detected a held left button after 20 seconds, but every release was dropped, and the log showed the permission message. Running it manually from Terminal or over SSH worked. We have not verified which entry you must add under *Privacy & Security › Accessibility* to make the LaunchAgent work. After granting one, run the held-button test: create a held button, wait about 25 seconds, and check `/tmp/uc-unstick.log` for `released:`.
 
 Reading the state (`--check`) needs no permission.
 
