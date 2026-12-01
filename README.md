@@ -116,6 +116,10 @@ On the real failure, posting the same mouse-up returned `pressedMouseButtons` to
 
 We don't know what put the button into the held state in the first place. Candidates are a USB mouse attached to the target Mac, or a release that got lost while crossing an edge with the trackpad pressed. If you can reproduce it, add details to an issue here. Better still, file your own Feedback Assistant report and mention FB25785181.
 
+## Other macOS failures documented here
+
+- [External display "No Signal" while macOS still sees it](display-no-signal.md) — headless Mac mini (M6) diagnosis over SSH: hot-plug bouncing at QHD 120Hz plus aggressive display re-sleep, and the two-command fix (`caffeinate -d` + `displayplacer` pin to 60Hz).
+
 ## License
 
 MIT
